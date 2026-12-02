@@ -1,0 +1,8 @@
+{
+  "appId": "fr.theotora.reps",
+  "appName": "Reps",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

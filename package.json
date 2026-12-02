@@ -1,1 +1,18 @@
-{"type":"module"}
+{
+  "name": "reps",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test counter.test.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "build:android": "npm run build:web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2"
+  }
+}
