@@ -15,7 +15,7 @@ export const PRESETS = {
     name: 'Squat',
     joints: { left: [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE], right: [LM.R_HIP, LM.R_KNEE, LM.R_ANKLE] },
     startAngle: 170, endAngle: 90,
-    hint: 'De profil, corps entier visible',
+    hint: 'De profil, corps entier visible. Short ou pantalon ajusté : genoux bien repérés',
   },
   curl: {
     name: 'Curl biceps',

@@ -7,6 +7,13 @@ const video = document.createElement('video');
 video.playsInline = true;
 video.muted = true;
 
+function pref(key, fallback) {
+  try { const v = localStorage.getItem(`reps.${key}`); return v == null ? fallback : v === '1'; } catch { return fallback; }
+}
+function savePref(key, val) {
+  try { localStorage.setItem(`reps.${key}`, val ? '1' : '0'); } catch { /* storage unavailable */ }
+}
+
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 const state = {
@@ -16,7 +23,8 @@ const state = {
   source: null, // 'camera' | 'file'
   stream: null,
   target: 10,
-  voice: true,
+  voice: pref('voice', false), // off by default: the big counter is enough
+  precise: pref('precise', true), // full model: more accurate joints, a bit heavier
   min: Infinity,
   max: -Infinity,
   busy: false,
@@ -31,13 +39,22 @@ function loadPose() {
   if (poseReady) return poseReady;
   if (typeof window.Pose !== 'function') return Promise.reject(new Error('Le moteur de détection ne s’est pas chargé.'));
   pose = new window.Pose({ locateFile: (f) => `mp/${f}` });
-  pose.setOptions({ modelComplexity: 0, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  applyModelOptions();
   pose.onResults(onResults);
   poseReady = pose.initialize();
   return poseReady;
 }
 
-// ---------- UI: exercise chips, target, voice ----------
+function applyModelOptions() {
+  pose?.setOptions({
+    modelComplexity: state.precise ? 1 : 0,
+    smoothLandmarks: true,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+}
+
+// ---------- UI: exercise chips, target, voice, precision ----------
 function renderChips() {
   $('chips').innerHTML = Object.entries(PRESETS)
     .map(([k, ex]) => `<button class="chip" data-k="${k}" aria-pressed="${k === state.exKey}">${ex.name}</button>`)
@@ -55,10 +72,22 @@ $('chips').addEventListener('click', (e) => {
 $('minus').onclick = () => setTarget(state.target - 1);
 $('plus').onclick = () => setTarget(state.target + 1);
 $('reset').onclick = () => resetSet();
-$('voice').onclick = () => {
-  state.voice = !state.voice;
+function renderToggles() {
   $('voice').setAttribute('aria-pressed', state.voice);
   $('voice').textContent = `Voix : ${state.voice ? 'oui' : 'non'}`;
+  $('precise').setAttribute('aria-pressed', state.precise);
+  $('precise').textContent = `Précision : ${state.precise ? 'haute' : 'rapide'}`;
+}
+$('voice').onclick = () => {
+  state.voice = !state.voice;
+  savePref('voice', state.voice);
+  renderToggles();
+};
+$('precise').onclick = () => {
+  state.precise = !state.precise;
+  savePref('precise', state.precise);
+  applyModelOptions();
+  renderToggles();
 };
 function setTarget(n) {
   state.target = Math.max(0, Math.min(99, n));
@@ -254,5 +283,6 @@ $('file').onchange = (e) => {
 };
 
 renderChips();
+renderToggles();
 setTarget(10);
 loadPose().catch((e) => showError(`Chargement du modèle impossible : ${e.message}`));

@@ -43,7 +43,7 @@ button,.file{min-height:52px;border-radius:14px;border:1px solid var(--line);bac
 button:focus-visible,.file:focus-within,.chip:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .primary{grid-column:1/-1;background:var(--acc);border-color:var(--acc);color:#140700;font-size:19px;min-height:60px}
 .primary.stop{background:var(--ink);border-color:var(--ink)}
-.file input{position:absolute;width:1px;height:1px;opacity:0}
+.file{grid-column:1/-1}.file input{position:absolute;width:1px;height:1px;opacity:0}
 .target{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:0 4px}
 .target button{min-height:44px;width:44px;border:0;background:none;font-size:22px}
 .target span{font-weight:600;font-variant-numeric:tabular-nums;text-align:center}
@@ -83,7 +83,8 @@ button:focus-visible,.file:focus-within,.chip:focus-visible{outline:3px solid va
     <button id="plus" aria-label="Objectif plus un">+</button>
   </div>
   <button id="reset">Remettre à 0</button>
-  <button id="voice" aria-pressed="true">Voix : oui</button>
+  <button id="voice" aria-pressed="false">Voix : non</button>
+  <button id="precise" aria-pressed="true">Précision : haute</button>
   <label class="file">Tester une vidéo<input type="file" id="file" accept="video/*"></label>
 </div>
 
