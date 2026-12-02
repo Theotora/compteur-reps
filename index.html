@@ -49,6 +49,41 @@ button:focus-visible,.file:focus-within,.chip:focus-visible{outline:3px solid va
 .target span{font-weight:600;font-variant-numeric:tabular-nums;text-align:center}
 .err{margin:8px 12px 0;padding:10px 14px;border-radius:12px;background:#3a1a10;color:#ffd5c2;font-size:14px}
 [hidden]{display:none!important}
+.chip.add{border-style:dashed;color:var(--acc);border-color:var(--acc);background:none}
+.ref{display:flex;align-items:flex-end;gap:10px}
+.ref figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:2px}
+.ref img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#000}
+.ref figcaption{font-size:13px;color:var(--mute)}
+.ref .ghost{margin-left:auto}
+.ghost{min-height:44px;background:none;border:1px solid var(--line);font-size:15px}
+.ghost[data-armed="1"]{border-color:var(--acc);color:var(--acc)}
+.learn{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+body.sheet-open{overflow:hidden}
+.learn>*{flex-shrink:0}
+.slot.filled .slotlbl i{display:none}
+.slotlbl i{font-style:normal}
+.lhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.lhead h2{font:800 28px/1 'Barlow Condensed',sans-serif;margin:0}
+.field{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
+.field input,.field select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:16px Barlow,sans-serif;padding:0 12px}
+.field input:focus-visible,.field select:focus-visible,details summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.slots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.slot{position:relative;aspect-ratio:3/4;border:2px dashed var(--line);border-radius:14px;background:var(--panel);overflow:hidden;cursor:pointer;display:grid;place-items:center}
+.slot:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.slot canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.slot:not(.filled) canvas{display:none}
+.slot.filled{border-style:solid}
+.slotlbl{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;color:var(--mute);font-size:14px;padding:8px}
+.slotlbl b{color:var(--ink);font-size:17px}
+.slot.filled .slotlbl{position:absolute;left:6px;bottom:6px;right:auto;padding:4px 10px;border-radius:999px;background:#000b;flex-direction:row;gap:6px}
+.slot.filled .slotlbl b{font-size:14px}
+.slot input{position:absolute;width:1px;height:1px;opacity:0}
+.lstatus{margin:0;min-height:1.5em;color:var(--mute)}.lstatus.ok{color:var(--ok)}.lstatus.warn{color:#ffc27a}
+details{border:1px solid var(--line);border-radius:12px;padding:0 12px}
+details summary{min-height:48px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.manual{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.manual .field:first-child{grid-column:1/-1}
+.small{margin:0 0 10px;font-size:13px;color:var(--mute)}
+.learn .primary{min-height:56px;border-radius:14px;border:0;background:var(--acc);color:#140700;font:600 19px Barlow,sans-serif}
 @media (prefers-reduced-motion:reduce){.count.pop{animation:none}.gauge i{transition:none}}
 @media (min-width:760px){body{max-width:720px;margin:0 auto}}
 </style>
@@ -58,13 +93,18 @@ button:focus-visible,.file:focus-within,.chip:focus-visible{outline:3px solid va
   <h1>Compteur de reps</h1>
   <div class="chips" id="chips" role="group" aria-label="Exercice"></div>
   <p class="hint" id="hint"></p>
+  <div class="ref" id="ref" hidden>
+    <figure><img id="refStart" alt="Position de départ"><figcaption>Départ</figcaption></figure>
+    <figure><img id="refEnd" alt="Position d'arrivée"><figcaption>Arrivée</figcaption></figure>
+    <button id="delEx" class="ghost">Supprimer</button>
+  </div>
 </header>
 
 <div class="stage" id="stage">
   <canvas id="cv" aria-label="Vue caméra avec squelette détecté"></canvas>
   <div class="empty" id="empty">
     <b>Pose le téléphone, recule, lance.</b>
-    <span>Corps entier dans le cadre, de profil. L'appli compte à voix haute : tu n'as plus qu'à respirer.</span>
+    <span>Corps entier dans le cadre, de profil. L'appli compte pour toi : tu n'as plus qu'à respirer.</span>
   </div>
   <div class="count" id="count" aria-live="off" hidden>0<small id="of"></small></div>
   <div class="gauge" id="gauge" hidden><i id="bar"></i></div>
@@ -87,6 +127,40 @@ button:focus-visible,.file:focus-within,.chip:focus-visible{outline:3px solid va
   <button id="precise" aria-pressed="true">Précision : haute</button>
   <label class="file">Tester une vidéo<input type="file" id="file" accept="video/*"></label>
 </div>
+
+<section class="learn" id="learn" role="dialog" aria-modal="true" aria-labelledby="lTitle" hidden>
+  <div class="lhead">
+    <h2 id="lTitle">Nouvel exercice</h2>
+    <button id="lCancel" class="ghost" aria-label="Fermer">Annuler</button>
+  </div>
+  <label class="field">Nom
+    <input id="lName" type="text" maxlength="40" placeholder="Ex. Développé militaire" autocomplete="off">
+  </label>
+  <div class="slots">
+    <label class="slot" id="lSlot_start">
+      <canvas id="lCv_start"></canvas>
+      <span class="slotlbl"><b>1. Départ</b><i>Photo ou image</i></span>
+      <input type="file" id="lFile_start" accept="image/*">
+    </label>
+    <label class="slot" id="lSlot_end">
+      <canvas id="lCv_end"></canvas>
+      <span class="slotlbl"><b>2. Arrivée</b><i>Photo ou image</i></span>
+      <input type="file" id="lFile_end" accept="image/*">
+    </label>
+  </div>
+  <p class="lstatus" id="lStatus" role="status"></p>
+  <details id="lAdjust">
+    <summary>Régler à la main</summary>
+    <div class="manual">
+      <label class="field">Articulation suivie<select id="lJoint"></select></label>
+      <label class="field">Angle départ (°)<input id="lA" type="number" inputmode="numeric" min="0" max="180"></label>
+      <label class="field">Angle arrivée (°)<input id="lB" type="number" inputmode="numeric" min="0" max="180"></label>
+    </div>
+    <p class="small">180° = membre tendu. Exemple : squat, genou 170° debout → 90° en bas.</p>
+  </details>
+  <button id="lSave" class="primary">Enregistrer l’exercice</button>
+  <p class="small">Images gardées uniquement sur ce téléphone. Les photos de toi, corps entier et de profil, marchent mieux que les dessins.</p>
+</section>
 
 <script src="mp/pose.js"></script>
 <script type="module" src="app.js"></script>

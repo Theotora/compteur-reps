@@ -101,3 +101,57 @@ export function createRepCounter(exercise, { margin = 0.3, smoothing = 0.5, minR
     reset() { count = 0; phase = 'start'; smoothed = null; lastRepAt = -Infinity; },
   };
 }
+
+// ---------- Learning an exercise from 2 poses (start / end) ----------
+// Candidate joints the app can track. Each one is measured on both sides; `measure` keeps the most visible.
+export const JOINTS = {
+  elbow: { label: 'Coude', left: [LM.L_SHOULDER, LM.L_ELBOW, LM.L_WRIST], right: [LM.R_SHOULDER, LM.R_ELBOW, LM.R_WRIST] },
+  knee: { label: 'Genou', left: [LM.L_HIP, LM.L_KNEE, LM.L_ANKLE], right: [LM.R_HIP, LM.R_KNEE, LM.R_ANKLE] },
+  hip: { label: 'Hanche', left: [LM.L_SHOULDER, LM.L_HIP, LM.L_KNEE], right: [LM.R_SHOULDER, LM.R_HIP, LM.R_KNEE] },
+  shoulder: { label: 'Épaule', left: [LM.L_HIP, LM.L_SHOULDER, LM.L_ELBOW], right: [LM.R_HIP, LM.R_SHOULDER, LM.R_ELBOW] },
+};
+
+export const MIN_LEARN_DELTA = 35; // degrees: below this the two images are too similar to count reliably
+
+/**
+ * Compare the start and end poses and pick the joint whose angle changes the most.
+ * Returns { ok: true, jointKey, startAngle, endAngle, delta, ranking } or { ok: false, reason, ranking }.
+ * reason: 'no-person-start' | 'no-person-end' | 'too-similar'
+ */
+export function learnExercise(startLm, endLm, minVisibility = 0.5) {
+  if (!startLm) return { ok: false, reason: 'no-person-start', ranking: [] };
+  if (!endLm) return { ok: false, reason: 'no-person-end', ranking: [] };
+  const ranking = [];
+  for (const [jointKey, j] of Object.entries(JOINTS)) {
+    for (const side of ['left', 'right']) {
+      const a = measureSide(startLm, j[side], minVisibility);
+      const b = measureSide(endLm, j[side], minVisibility);
+      if (a == null || b == null) continue;
+      ranking.push({ jointKey, side, startAngle: a, endAngle: b, delta: Math.abs(b - a) });
+    }
+  }
+  ranking.sort((x, y) => y.delta - x.delta);
+  const best = ranking[0];
+  if (!best || best.delta < MIN_LEARN_DELTA) return { ok: false, reason: 'too-similar', ranking };
+  return { ok: true, jointKey: best.jointKey, startAngle: Math.round(best.startAngle), endAngle: Math.round(best.endAngle), delta: Math.round(best.delta), ranking };
+}
+
+function measureSide(lm, idx, minVisibility) {
+  const pts = idx.map((i) => lm[i]);
+  if (pts.some((p) => !p || (p.visibility ?? 1) < minVisibility)) return null;
+  const a = angleAt(...pts);
+  return Number.isNaN(a) ? null : a;
+}
+
+/** Build a runtime exercise object (same shape as PRESETS) from a stored custom exercise. */
+export function toExercise(custom) {
+  const j = JOINTS[custom.jointKey];
+  return {
+    name: custom.name,
+    joints: { left: j.left, right: j.right },
+    startAngle: custom.startAngle,
+    endAngle: custom.endAngle,
+    hint: `${j.label} suivi : ${custom.startAngle}° → ${custom.endAngle}°`,
+    custom: true,
+  };
+}

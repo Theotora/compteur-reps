@@ -14,12 +14,14 @@ La caméra exige HTTPS (ou localhost). Pour le téléphone : héberger sur GitHu
 
 ## Tests
 ```bash
-node --test counter.test.mjs   # logique de comptage (10 tests)
+node --test counter.test.mjs   # logique de comptage (16 tests)
 ```
 
 ## Structure
 - `counter.js` : logique pure (angle, choix du côté visible, machine à états à hystérésis). Un exercice = 3 articulations + angle de départ + angle d'arrivée.
 - `app.js` : caméra / vidéo, boucle de détection, rendu, voix.
+- `learn.js` : écran « Nouvel exercice » (2 images → articulation + angles appris, réglage manuel possible).
+- `store.js` : exercices perso stockés dans IndexedDB, sur le téléphone uniquement.
 - `index.html` : interface.
 - `mp/` : moteur et modèle MediaPipe (≈ 18 Mo, chargés une fois puis mis en cache par le navigateur).
 

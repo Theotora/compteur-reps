@@ -1,4 +1,6 @@
-import { PRESETS, measure, createRepCounter } from './counter.js';
+import { PRESETS, measure, createRepCounter, toExercise } from './counter.js';
+import { listExercises, deleteExercise } from './store.js';
+import { initLearn } from './learn.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('cv');
@@ -30,7 +32,16 @@ const state = {
   busy: false,
   wakeLock: null,
   lastSeen: 0,
+  customs: [], // exercises created by the user (IndexedDB)
+  capture: null, // { lm } while analysing a still image
 };
+
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const customOf = (key) => state.customs.find((c) => `c:${c.id}` === key);
+function getExercise(key) {
+  const c = customOf(key);
+  return c ? toExercise(c) : PRESETS[key] || PRESETS.squat;
+}
 
 // ---------- Pose model (MediaPipe Pose, legacy solution API, files served locally from ./mp) ----------
 let pose = null;
@@ -55,20 +66,57 @@ function applyModelOptions() {
 }
 
 // ---------- UI: exercise chips, target, voice, precision ----------
+let refUrls = [];
 function renderChips() {
-  $('chips').innerHTML = Object.entries(PRESETS)
-    .map(([k, ex]) => `<button class="chip" data-k="${k}" aria-pressed="${k === state.exKey}">${ex.name}</button>`)
-    .join('');
-  $('hint').textContent = PRESETS[state.exKey].hint;
+  const items = [
+    ...Object.entries(PRESETS).map(([k, ex]) => [k, ex.name]),
+    ...state.customs.map((c) => [`c:${c.id}`, c.name]),
+  ];
+  $('chips').innerHTML =
+    items.map(([k, name]) => `<button class="chip" data-k="${esc(k)}" aria-pressed="${k === state.exKey}">${esc(name)}</button>`).join('') +
+    '<button class="chip add" data-new="1">+ Nouvel exercice</button>';
+  $('hint').textContent = getExercise(state.exKey).hint;
+  // Reference images of a custom exercise, shown so you know what to do
+  refUrls.forEach(URL.revokeObjectURL);
+  refUrls = [];
+  const c = customOf(state.exKey);
+  $('ref').hidden = !c;
+  if (c) {
+    refUrls = [URL.createObjectURL(c.startImg), URL.createObjectURL(c.endImg)];
+    $('refStart').src = refUrls[0];
+    $('refEnd').src = refUrls[1];
+  }
 }
-$('chips').addEventListener('click', (e) => {
-  const k = e.target.closest('.chip')?.dataset.k;
-  if (!k) return;
-  state.exKey = k;
-  state.counter = createRepCounter(PRESETS[k]);
+function selectExercise(key) {
+  state.exKey = key;
+  state.counter = createRepCounter(getExercise(key));
   resetSet();
   renderChips();
+}
+$('chips').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  if (chip.dataset.new) {
+    if (state.running) stop();
+    return learn.open();
+  }
+  selectExercise(chip.dataset.k);
 });
+$('delEx').onclick = async () => {
+  const c = customOf(state.exKey);
+  if (!c) return;
+  if ($('delEx').dataset.armed !== '1') {
+    $('delEx').dataset.armed = '1';
+    $('delEx').textContent = 'Confirmer la suppression';
+    setTimeout(() => { $('delEx').dataset.armed = ''; $('delEx').textContent = 'Supprimer'; }, 4000);
+    return;
+  }
+  $('delEx').dataset.armed = '';
+  $('delEx').textContent = 'Supprimer';
+  await deleteExercise(c.id);
+  state.customs = await listExercises();
+  selectExercise('squat');
+};
 $('minus').onclick = () => setTarget(state.target - 1);
 $('plus').onclick = () => setTarget(state.target + 1);
 $('reset').onclick = () => resetSet();
@@ -162,15 +210,16 @@ function showError(msg) {
 
 // ---------- Frame processing ----------
 function onResults(res) {
+  if (state.capture) { state.capture.lm = res.poseLandmarks; return; }
   const img = res.image;
   if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
   ctx.drawImage(img, 0, 0, cv.width, cv.height);
   const lm = res.poseLandmarks;
-  const ex = PRESETS[state.exKey];
+  const ex = getExercise(state.exKey);
   const m = measure(lm, ex);
   const t = state.source === 'file' ? video.currentTime * 1000 : performance.now();
 
-  if (lm) drawSkeleton(lm, m ? ex.joints[m.side] : null);
+  if (lm) drawSkeleton(ctx, lm, m ? ex.joints[m.side] : null);
   if (!m) {
     if (performance.now() - state.lastSeen > 600) setPill(lm ? 'Articulation mal visible : tourne-toi de profil' : 'Je ne te vois pas : recule, corps entier dans le cadre', 'warn');
     return;
@@ -188,8 +237,8 @@ function onResults(res) {
   $('sMax').textContent = `${Math.round(state.max)}°`;
 }
 
-function drawSkeleton(lm, active) {
-  const W = cv.width, H = cv.height, s = Math.max(2, W / 220);
+function drawSkeleton(ctx, lm, active) {
+  const W = ctx.canvas.width, H = ctx.canvas.height, s = Math.max(2, W / 220);
   ctx.lineCap = 'round';
   ctx.lineWidth = s;
   ctx.strokeStyle = '#f2f0eaaa';
@@ -282,7 +331,34 @@ $('file').onchange = (e) => {
   e.target.value = '';
 };
 
-renderChips();
+// ---------- Still-image analysis (used to learn a new exercise) ----------
+async function detectImage(canvas) {
+  await loadPose();
+  pose.reset();
+  pose.setOptions({ modelComplexity: 1, smoothLandmarks: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+  state.capture = { lm: null };
+  try {
+    await pose.send({ image: canvas });
+    await pose.send({ image: canvas }); // 2nd pass refines landmarks from the 1st detection
+    return state.capture.lm || null;
+  } finally {
+    state.capture = null;
+    pose.reset();
+    applyModelOptions();
+  }
+}
+
+const learn = initLearn({
+  detectImage,
+  drawSkeleton,
+  onSaved: async (id) => {
+    state.customs = await listExercises();
+    selectExercise(`c:${id}`);
+  },
+});
+
 renderToggles();
 setTarget(10);
+listExercises().then((list) => { state.customs = list; renderChips(); });
+renderChips();
 loadPose().catch((e) => showError(`Chargement du modèle impossible : ${e.message}`));

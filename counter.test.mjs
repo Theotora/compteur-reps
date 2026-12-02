@@ -84,3 +84,61 @@ test('measure: picks the most visible side, rejects low visibility', () => {
   lm[LM.R_ANKLE].visibility = 0.2;
   assert.equal(measure(lm, PRESETS.squat), null);
 });
+
+// ---------- learnExercise ----------
+import { learnExercise, toExercise, JOINTS } from './counter.js';
+
+// Build a 33-landmark pose where the chosen joint vertex sits at (0.5,0.5) with the given angle.
+function poseWith(angles, visibility = 0.9) {
+  const lm = Array.from({ length: 33 }, (_, i) => ({ x: 0.3 + (i % 5) * 0.1, y: 0.1 + Math.floor(i / 5) * 0.12, visibility }));
+  // Place each requested joint triple so its angle is exact (independent coordinates per joint, both sides).
+  let ox = 0;
+  for (const [key, deg] of Object.entries(angles)) {
+    for (const side of ['left', 'right']) {
+      const [a, b, c] = JOINTS[key][side];
+      const r = (deg * Math.PI) / 180;
+      ox += 1;
+      lm[b] = { x: ox, y: 0, visibility };
+      lm[a] = { x: ox + 1, y: 0, visibility };
+      lm[c] = { x: ox + Math.cos(r), y: Math.sin(r), visibility };
+    }
+  }
+  return lm;
+}
+
+test('learn: squat-like photos → knee is picked with its angles', () => {
+  const r = learnExercise(poseWith({ knee: 170, elbow: 160 }), poseWith({ knee: 85, elbow: 150 }));
+  assert.equal(r.ok, true);
+  assert.equal(r.jointKey, 'knee');
+  assert.equal(r.startAngle, 170);
+  assert.equal(r.endAngle, 85);
+});
+
+test('learn: curl-like photos → elbow is picked', () => {
+  const r = learnExercise(poseWith({ elbow: 165, knee: 175 }), poseWith({ elbow: 40, knee: 172 }));
+  assert.equal(r.jointKey, 'elbow');
+});
+
+test('learn: nearly identical photos are rejected', () => {
+  const r = learnExercise(poseWith({ elbow: 150 }), poseWith({ elbow: 135 }));
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'too-similar');
+});
+
+test('learn: missing person is reported per image', () => {
+  assert.equal(learnExercise(null, poseWith({})).reason, 'no-person-start');
+  assert.equal(learnExercise(poseWith({}), undefined).reason, 'no-person-end');
+});
+
+test('learn: invisible joints are ignored', () => {
+  const r = learnExercise(poseWith({ knee: 170 }, 0.2), poseWith({ knee: 80 }, 0.2));
+  assert.equal(r.ok, false);
+});
+
+test('learned exercise counts reps end-to-end', () => {
+  const r = learnExercise(poseWith({ shoulder: 20 }), poseWith({ shoulder: 170 })); // lateral raise: angle increases
+  assert.equal(r.jointKey, 'shoulder');
+  const ex = toExercise({ name: 'Élévations', ...r });
+  const c = createRepCounter(ex);
+  assert.equal(simulate(c, { reps: 7, top: 15, bottom: 172, noise: 5 }), 7);
+});
