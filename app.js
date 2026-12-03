@@ -1,364 +1,306 @@
-import { PRESETS, measure, createRepCounter, toExercise } from './counter.js';
-import { listExercises, deleteExercise } from './store.js';
-import { initLearn } from './learn.js';
+import { PRESETS, FEATURES, computeFeatures, createTracker, modelOf } from './motion.js';
+import { listExercises, saveExercise, deleteExercise } from './store.js';
+import { initEditor } from './editor.js';
 
 const $ = (id) => document.getElementById(id);
-const cv = $('cv');
-const ctx = cv.getContext('2d');
-const video = document.createElement('video');
-video.playsInline = true;
-video.muted = true;
-
-function pref(key, fallback) {
-  try { const v = localStorage.getItem(`reps.${key}`); return v == null ? fallback : v === '1'; } catch { return fallback; }
-}
-function savePref(key, val) {
-  try { localStorage.setItem(`reps.${key}`, val ? '1' : '0'); } catch { /* storage unavailable */ }
-}
-
-const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
-
-const state = {
-  exKey: 'squat',
-  counter: createRepCounter(PRESETS.squat),
-  running: false,
-  source: null, // 'camera' | 'file'
-  stream: null,
-  target: 10,
-  voice: pref('voice', false), // off by default: the big counter is enough
-  precise: pref('precise', true), // full model: more accurate joints, a bit heavier
-  min: Infinity,
-  max: -Infinity,
-  busy: false,
-  wakeLock: null,
-  lastSeen: 0,
-  customs: [], // exercises created by the user (IndexedDB)
-  capture: null, // { lm } while analysing a still image
-};
-
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const customOf = (key) => state.customs.find((c) => `c:${c.id}` === key);
-function getExercise(key) {
-  const c = customOf(key);
-  return c ? toExercise(c) : PRESETS[key] || PRESETS.squat;
-}
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+const ARC = 276.5; // circumference of the progress ring (r = 44)
 
-// ---------- Pose model (MediaPipe Pose, legacy solution API, files served locally from ./mp) ----------
-let pose = null;
-let poseReady = null;
+const state = { customs: [], ex: null, tracker: null, target: 10, running: false, stream: null, busy: false, capture: null, lastSeen: 0, urls: [] };
+
+// ---------- Pose model (MediaPipe Pose, files bundled in ./mp, full model) ----------
+let pose = null, poseReady = null;
 function loadPose() {
   if (poseReady) return poseReady;
   if (typeof window.Pose !== 'function') return Promise.reject(new Error('Le moteur de détection ne s’est pas chargé.'));
   pose = new window.Pose({ locateFile: (f) => `mp/${f}` });
-  applyModelOptions();
+  liveOptions();
   pose.onResults(onResults);
   poseReady = pose.initialize();
   return poseReady;
 }
+const liveOptions = () => pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
 
-function applyModelOptions() {
-  pose?.setOptions({
-    modelComplexity: state.precise ? 1 : 0,
-    smoothLandmarks: true,
-    minDetectionConfidence: 0.5,
-    minTrackingConfidence: 0.5,
-  });
-}
-
-// ---------- UI: exercise chips, target, voice, precision ----------
-let refUrls = [];
-function renderChips() {
-  const items = [
-    ...Object.entries(PRESETS).map(([k, ex]) => [k, ex.name]),
-    ...state.customs.map((c) => [`c:${c.id}`, c.name]),
-  ];
-  $('chips').innerHTML =
-    items.map(([k, name]) => `<button class="chip" data-k="${esc(k)}" aria-pressed="${k === state.exKey}">${esc(name)}</button>`).join('') +
-    '<button class="chip add" data-new="1">+ Nouvel exercice</button>';
-  $('hint').textContent = getExercise(state.exKey).hint;
-  // Reference images of a custom exercise, shown so you know what to do
-  refUrls.forEach(URL.revokeObjectURL);
-  refUrls = [];
-  const c = customOf(state.exKey);
-  $('ref').hidden = !c;
-  if (c) {
-    refUrls = [URL.createObjectURL(c.startImg), URL.createObjectURL(c.endImg)];
-    $('refStart').src = refUrls[0];
-    $('refEnd').src = refUrls[1];
-  }
-}
-function selectExercise(key) {
-  state.exKey = key;
-  state.counter = createRepCounter(getExercise(key));
-  resetSet();
-  renderChips();
-}
-$('chips').addEventListener('click', (e) => {
-  const chip = e.target.closest('.chip');
-  if (!chip) return;
-  if (chip.dataset.new) {
-    if (state.running) stop();
-    return learn.open();
-  }
-  selectExercise(chip.dataset.k);
-});
-$('delEx').onclick = async () => {
-  const c = customOf(state.exKey);
-  if (!c) return;
-  if ($('delEx').dataset.armed !== '1') {
-    $('delEx').dataset.armed = '1';
-    $('delEx').textContent = 'Confirmer la suppression';
-    setTimeout(() => { $('delEx').dataset.armed = ''; $('delEx').textContent = 'Supprimer'; }, 4000);
-    return;
-  }
-  $('delEx').dataset.armed = '';
-  $('delEx').textContent = 'Supprimer';
-  await deleteExercise(c.id);
-  state.customs = await listExercises();
-  selectExercise('squat');
-};
-$('minus').onclick = () => setTarget(state.target - 1);
-$('plus').onclick = () => setTarget(state.target + 1);
-$('reset').onclick = () => resetSet();
-function renderToggles() {
-  $('voice').setAttribute('aria-pressed', state.voice);
-  $('voice').textContent = `Voix : ${state.voice ? 'oui' : 'non'}`;
-  $('precise').setAttribute('aria-pressed', state.precise);
-  $('precise').textContent = `Précision : ${state.precise ? 'haute' : 'rapide'}`;
-}
-$('voice').onclick = () => {
-  state.voice = !state.voice;
-  savePref('voice', state.voice);
-  renderToggles();
-};
-$('precise').onclick = () => {
-  state.precise = !state.precise;
-  savePref('precise', state.precise);
-  applyModelOptions();
-  renderToggles();
-};
-function setTarget(n) {
-  state.target = Math.max(0, Math.min(99, n));
-  $('targetLbl').textContent = state.target ? `Objectif ${state.target}` : 'Sans objectif';
-  renderCount(false);
-}
-function resetSet() {
-  state.counter.reset();
-  state.min = Infinity;
-  state.max = -Infinity;
-  renderCount(false);
-}
-
-// ---------- Feedback: voice + beep ----------
-let audio = null;
-function unlockAudio() {
-  try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume();
-    if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
-  } catch { /* audio unavailable: visual count only */ }
-}
-function beep(freq = 880, ms = 120) {
-  if (!audio) return;
-  const o = audio.createOscillator(), g = audio.createGain();
-  o.frequency.value = freq;
-  g.gain.setValueAtTime(0.25, audio.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
-  o.connect(g).connect(audio.destination);
-  o.start();
-  o.stop(audio.currentTime + ms / 1000);
-}
-function say(text) {
-  if (!state.voice) return;
-  if (!('speechSynthesis' in window)) return beep();
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'fr-FR';
-  u.rate = 1.15;
-  speechSynthesis.speak(u);
-}
-
-function renderCount(pop) {
-  const n = state.counter.count;
-  $('count').firstChild.nodeValue = n;
-  $('of').textContent = state.target ? `sur ${state.target}` : '';
-  if (pop) {
-    $('count').classList.remove('pop');
-    void $('count').offsetWidth;
-    $('count').classList.add('pop');
-  }
-}
-function onRep() {
-  const n = state.counter.count;
-  renderCount(true);
-  if (state.target && n === state.target) {
-    beep(660, 160); setTimeout(() => beep(990, 260), 180);
-    say(`${n}. Série terminée`);
-  } else say(String(n));
-}
-
-function setPill(text, kind) {
-  const p = $('pill');
-  p.hidden = !text;
-  p.textContent = text;
-  p.className = `pill ${kind || ''}`;
-}
-function showError(msg) {
-  $('err').hidden = !msg;
-  $('err').textContent = msg || '';
-}
-
-// ---------- Frame processing ----------
-function onResults(res) {
-  if (state.capture) { state.capture.lm = res.poseLandmarks; return; }
-  const img = res.image;
-  if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
-  ctx.drawImage(img, 0, 0, cv.width, cv.height);
-  const lm = res.poseLandmarks;
-  const ex = getExercise(state.exKey);
-  const m = measure(lm, ex);
-  const t = state.source === 'file' ? video.currentTime * 1000 : performance.now();
-
-  if (lm) drawSkeleton(ctx, lm, m ? ex.joints[m.side] : null);
-  if (!m) {
-    if (performance.now() - state.lastSeen > 600) setPill(lm ? 'Articulation mal visible : tourne-toi de profil' : 'Je ne te vois pas : recule, corps entier dans le cadre', 'warn');
-    return;
-  }
-  state.lastSeen = performance.now();
-  setPill(state.counter.phase === 'start' ? 'Prêt — vas-y' : 'Descente OK — remonte', 'ok');
-  if (state.counter.update(m.angle, t)) onRep();
-  const a = state.counter.angle;
-  state.min = Math.min(state.min, a);
-  state.max = Math.max(state.max, a);
-  $('bar').style.height = `${Math.round(state.counter.progress() * 100)}%`;
-  $('sAngle').textContent = `${Math.round(a)}°`;
-  $('sSide').textContent = m.side === 'left' ? 'gauche' : 'droit';
-  $('sMin').textContent = `${Math.round(state.min)}°`;
-  $('sMax').textContent = `${Math.round(state.max)}°`;
-}
-
-function drawSkeleton(ctx, lm, active) {
-  const W = ctx.canvas.width, H = ctx.canvas.height, s = Math.max(2, W / 220);
-  ctx.lineCap = 'round';
-  ctx.lineWidth = s;
-  ctx.strokeStyle = '#f2f0eaaa';
-  for (const [a, b] of BONES) {
-    if ((lm[a].visibility ?? 1) < 0.4 || (lm[b].visibility ?? 1) < 0.4) continue;
-    ctx.beginPath(); ctx.moveTo(lm[a].x * W, lm[a].y * H); ctx.lineTo(lm[b].x * W, lm[b].y * H); ctx.stroke();
-  }
-  if (!active) return;
-  ctx.strokeStyle = '#ff5a1f';
-  ctx.lineWidth = s * 2.2;
-  ctx.beginPath();
-  active.forEach((i, k) => (k ? ctx.lineTo(lm[i].x * W, lm[i].y * H) : ctx.moveTo(lm[i].x * W, lm[i].y * H)));
-  ctx.stroke();
-  ctx.fillStyle = '#ff5a1f';
-  ctx.beginPath(); ctx.arc(lm[active[1]].x * W, lm[active[1]].y * H, s * 3.5, 0, Math.PI * 2); ctx.fill();
-}
-
-async function loop() {
-  if (!state.running) return;
-  if (!state.busy && video.readyState >= 2 && !video.paused) {
-    state.busy = true;
-    try { await pose.send({ image: video }); } catch (e) { console.error(e); }
-    state.busy = false;
-  }
-  if (state.source === 'file' && video.ended) return stop('Vidéo terminée.');
-  requestAnimationFrame(loop);
-}
-
-// ---------- Start / stop ----------
-async function start(source, file) {
-  showError('');
-  unlockAudio();
-  $('go').disabled = true;
-  $('go').textContent = 'Chargement du modèle…';
-  try {
-    await loadPose();
-    if (source === 'camera') {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('NO_CAMERA_API');
-      state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-      video.srcObject = state.stream;
-      cv.classList.add('mirror');
-    } else {
-      video.srcObject = null;
-      video.src = URL.createObjectURL(file);
-      cv.classList.remove('mirror');
-    }
-    await video.play();
-  } catch (e) {
-    $('go').disabled = false;
-    $('go').textContent = 'Démarrer la caméra';
-    return showError(cameraMessage(e));
-  }
-  state.source = source;
-  state.running = true;
-  resetSet();
-  ['count', 'gauge', 'stats'].forEach((id) => ($(id).hidden = false));
-  $('empty').hidden = true;
-  $('go').disabled = false;
-  $('go').textContent = 'Arrêter';
-  $('go').classList.add('stop');
-  try { state.wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
-  say(state.voice ? 'C’est parti' : '');
-  loop();
-}
-
-function stop(msg) {
-  state.running = false;
-  state.stream?.getTracks().forEach((t) => t.stop());
-  state.stream = null;
-  video.pause();
-  state.wakeLock?.release?.();
-  $('go').textContent = 'Démarrer la caméra';
-  $('go').classList.remove('stop');
-  setPill(msg || `Série : ${state.counter.count} reps`, 'ok');
-}
-
-function cameraMessage(e) {
-  if (e?.message === 'NO_CAMERA_API' || e?.name === 'NotAllowedError' || e?.name === 'SecurityError')
-    return 'Caméra indisponible ici (permission refusée ou page intégrée). Autorise la caméra, ou ouvre la version hébergée de l’appli. En attendant, « Tester une vidéo » marche partout.';
-  if (e?.name === 'NotFoundError') return 'Aucune caméra trouvée sur cet appareil.';
-  return `Impossible de démarrer : ${e?.message || e}`;
-}
-
-$('go').onclick = () => (state.running ? stop() : start('camera'));
-$('file').onchange = (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  if (state.running) stop();
-  start('file', f);
-  e.target.value = '';
-};
-
-// ---------- Still-image analysis (used to learn a new exercise) ----------
+/** Still image → { lm, wlm } or null. Used by the editor. */
 async function detectImage(canvas) {
   await loadPose();
   pose.reset();
   pose.setOptions({ modelComplexity: 1, smoothLandmarks: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
-  state.capture = { lm: null };
+  state.capture = { res: null };
   try {
     await pose.send({ image: canvas });
     await pose.send({ image: canvas }); // 2nd pass refines landmarks from the 1st detection
-    return state.capture.lm || null;
+    const r = state.capture.res;
+    const plain = (l) => l.map(({ x, y, z, visibility }) => ({ x, y, z, visibility })); // storable copy
+    return r?.poseLandmarks && r?.poseWorldLandmarks ? { lm: plain(r.poseLandmarks), wlm: plain(r.poseWorldLandmarks) } : null;
   } finally {
     state.capture = null;
     pose.reset();
-    applyModelOptions();
+    liveOptions();
   }
 }
 
-const learn = initLearn({
+function drawSkeleton(ctx, lm, highlightKeys = []) {
+  const W = ctx.canvas.width, H = ctx.canvas.height, s = Math.max(2, W / 200);
+  const ok = (i) => (lm[i]?.visibility ?? 1) >= 0.5;
+  const P = (i) => [lm[i].x * W, lm[i].y * H];
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.lineWidth = s;
+  ctx.strokeStyle = '#ffffffaa';
+  for (const [a, b] of BONES) if (ok(a) && ok(b)) { ctx.beginPath(); ctx.moveTo(...P(a)); ctx.lineTo(...P(b)); ctx.stroke(); }
+  ctx.strokeStyle = ctx.fillStyle = '#ff6b3d';
+  ctx.lineWidth = s * 2.2;
+  for (const k of highlightKeys) {
+    const pts = FEATURES[k]?.pts;
+    if (!pts || k === 'twist' || !pts.every(ok)) continue;
+    ctx.beginPath(); pts.forEach((i, n) => (n ? ctx.lineTo(...P(i)) : ctx.moveTo(...P(i)))); ctx.stroke();
+    ctx.beginPath(); ctx.arc(...P(pts[1]), s * 3.2, 0, Math.PI * 2); ctx.fill();
+  }
+  if (highlightKeys.includes('twist') && [11, 12, 23, 24].every(ok)) {
+    for (const [a, b] of [[11, 12], [23, 24]]) { ctx.beginPath(); ctx.moveTo(...P(a)); ctx.lineTo(...P(b)); ctx.stroke(); }
+  }
+}
+
+// ---------- Navigation (history-based: Android back button works) ----------
+function show(screen) {
+  for (const id of ['home', 'session', 'editor']) $(id).hidden = id !== screen;
+  if (screen !== 'session' && state.running) stop();
+  window.scrollTo(0, 0);
+}
+function go(screen) { history.pushState({ screen }, ''); show(screen); }
+window.addEventListener('popstate', (e) => {
+  if (!$('scrim').hidden) return closeSheet();
+  show(e.state?.screen || 'home');
+});
+history.replaceState({ screen: 'home' }, '');
+
+// ---------- Library ----------
+const exById = (id) => PRESETS.find((p) => p.id === id) || state.customs.find((c) => c.id === id);
+function summaryOf(ex) {
+  if (ex.preset) return ex.summary;
+  const n = ex.images.filter(Boolean).length;
+  const main = ex.moves?.[0]?.label || (ex.jointKey ? { elbow: 'Coude', knee: 'Genou', hip: 'Hanche', shoulder: 'Épaule' }[ex.jointKey] : 'Mouvement');
+  return `${main} · ${n} photo${n > 1 ? 's' : ''}`;
+}
+function renderLibrary() {
+  state.urls.forEach(URL.revokeObjectURL);
+  state.urls = [];
+  const thumb = (ex) => {
+    const img = ex.images?.find(Boolean);
+    if (!img) return `<span class="thumb" aria-hidden="true">${esc(ex.name.slice(0, 2).toUpperCase())}</span>`;
+    const u = URL.createObjectURL(img); state.urls.push(u);
+    return `<span class="thumb" style="background-image:url('${u}')" aria-hidden="true"></span>`;
+  };
+  const row = (ex, more) => `<div class="row" data-id="${esc(ex.id)}">
+      <button class="rowmain" data-open="${esc(ex.id)}">${thumb(ex)}
+        <span class="rowtxt"><b>${esc(ex.name)}</b><small>${esc(summaryOf(ex))}</small></span></button>
+      ${more ? `<button class="more" data-more="${esc(ex.id)}" aria-label="Options pour ${esc(ex.name)}"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>` : ''}
+    </div>`;
+  $('mine').innerHTML = state.customs.length
+    ? state.customs.map((c) => row(c, true)).join('')
+    : '<div class="empty"><b>Aucun exercice perso</b>Crée-en un avec 2 ou 3 photos : départ, milieu, arrivée.</div>';
+  $('presets').innerHTML = PRESETS.map((p) => row(p, false)).join('');
+}
+async function refresh() { state.customs = await listExercises(); renderLibrary(); }
+
+$('home').addEventListener('click', (e) => {
+  const open = e.target.closest('[data-open]')?.dataset.open;
+  const more = e.target.closest('[data-more]')?.dataset.more;
+  if (more) return actions(exById(more));
+  if (open) openSession(exById(open));
+});
+$('newEx').onclick = () => { editor.open(null); go('editor'); };
+
+// ---------- Bottom sheets: actions, rename, delete ----------
+let sheetPushed = false;
+function openSheet(html, bind) {
+  $('sheet').innerHTML = `<div class="grab"></div>${html}`;
+  $('scrim').hidden = false;
+  if (!sheetPushed) { history.pushState({ screen: 'home', sheet: true }, ''); sheetPushed = true; }
+  bind?.($('sheet'));
+  $('sheet').querySelector('input, button.act')?.focus();
+}
+function closeSheet(fromCode) {
+  $('scrim').hidden = true;
+  if (sheetPushed) { sheetPushed = false; if (fromCode) history.back(); }
+}
+$('scrim').addEventListener('click', (e) => { if (e.target === $('scrim')) closeSheet(true); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('scrim').hidden) closeSheet(true); });
+
+function actions(ex) {
+  openSheet(`<h3>${esc(ex.name)}</h3>
+    <button class="act" data-a="rename">Renommer</button>
+    <button class="act" data-a="edit">Modifier les photos</button>
+    <button class="act danger" data-a="delete">Supprimer</button>
+    <button class="act plain" data-a="close">Fermer</button>`, (s) => {
+    s.onclick = (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'close') closeSheet(true);
+      if (a === 'rename') rename(ex);
+      if (a === 'delete') confirmDelete(ex);
+      if (a === 'edit') {
+        // Replace the sheet's history entry by the editor (no async back() racing a push)
+        $('scrim').hidden = true; sheetPushed = false;
+        history.replaceState({ screen: 'editor' }, '');
+        editor.open(ex); show('editor');
+      }
+    };
+  });
+}
+function rename(ex) {
+  openSheet(`<h3>Renommer</h3>
+    <label class="field">Nouveau nom<input id="rnInput" type="text" maxlength="40" autocomplete="off"></label>
+    <button class="act primary" data-a="ok">Enregistrer</button>
+    <button class="act plain" data-a="close">Annuler</button>`, (s) => {
+    const input = s.querySelector('#rnInput');
+    input.value = ex.name;
+    const ok = async () => {
+      const name = input.value.trim();
+      if (!name) return input.focus();
+      await saveExercise({ ...ex, name });
+      closeSheet(true);
+      refresh();
+    };
+    input.onkeydown = (e) => e.key === 'Enter' && ok();
+    s.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'ok') ok(); if (a === 'close') closeSheet(true); };
+    setTimeout(() => { input.focus(); input.select(); }, 50);
+  });
+}
+function confirmDelete(ex) {
+  openSheet(`<h3>Supprimer « ${esc(ex.name)} » ?</h3><p>L’exercice et ses photos seront effacés de ce téléphone.</p>
+    <button class="act primary" data-a="ok" style="background:#ff5a4a">Supprimer</button>
+    <button class="act plain" data-a="close">Annuler</button>`, (s) => {
+    s.onclick = async (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'close') closeSheet(true);
+      if (a === 'ok') { await deleteExercise(ex.id); closeSheet(true); refresh(); }
+    };
+  });
+}
+
+// ---------- Session ----------
+const cv = $('cv'), ctx = cv.getContext('2d');
+const video = document.createElement('video');
+video.playsInline = true; video.muted = true;
+
+function openSession(ex) {
+  const model = modelOf(ex);
+  if (!model) return;
+  state.ex = { ...ex, model, highlight: Object.keys(model.weights) };
+  state.tracker = createTracker(model);
+  $('exName').textContent = ex.name;
+  $('refs').innerHTML = (ex.images || []).filter(Boolean).map((b) => {
+    const u = URL.createObjectURL(b); state.urls.push(u);
+    return `<img src="${u}" alt="">`;
+  }).join('');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  $('intro').hidden = false; $('err').hidden = true; $('pill').hidden = true;
+  renderCount(false); setProgress(0);
+  go('session');
+}
+$('back').onclick = () => history.back();
+
+function setTarget(n) { state.target = Math.max(0, Math.min(99, n)); $('target').textContent = state.target || '∞'; renderCount(false); }
+$('minus').onclick = () => setTarget(state.target - 1);
+$('plus').onclick = () => setTarget(state.target + 1);
+$('reset').onclick = () => { state.tracker?.reset(); renderCount(false); setProgress(0); };
+
+function renderCount(pop) {
+  const n = state.tracker?.count ?? 0;
+  $('count').textContent = n;
+  $('of').textContent = state.target ? `sur ${state.target}` : '';
+  $('ring').classList.toggle('done', !!state.target && n >= state.target);
+  if (pop) { $('ring').classList.remove('pop'); void $('ring').offsetWidth; $('ring').classList.add('pop'); }
+}
+const setProgress = (p) => { $('arc').style.strokeDashoffset = String(ARC * (1 - p)); };
+function setPill(text, kind) { $('pill').hidden = !text; $('pill').textContent = text; $('pill').className = `pill ${kind || ''}`; }
+
+let audio = null;
+function beep(freq, ms, delay = 0) {
+  if (!audio) return;
+  const t0 = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0.3, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + ms / 1000);
+  o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + ms / 1000);
+}
+
+function onResults(res) {
+  if (state.capture) { state.capture.res = res; return; }
+  if (!state.running) return;
+  const img = res.image;
+  if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  if (res.poseLandmarks) drawSkeleton(ctx, res.poseLandmarks, state.ex.highlight);
+  const r = state.tracker.update(computeFeatures(res.poseWorldLandmarks, res.poseLandmarks), performance.now());
+  if (r.rep) {
+    renderCount(true);
+    if (state.target && state.tracker.count === state.target) { beep(660, 160); beep(990, 260, 0.18); }
+  }
+  if (r.state === 'ok') {
+    state.lastSeen = performance.now();
+    setProgress(r.progress);
+    setPill(r.phase === 'start' ? 'Je te vois — vas-y' : 'Bien — reviens en position de départ', 'ok');
+  } else if (performance.now() - state.lastSeen > 700) {
+    setPill(r.state === 'off' ? 'Position inattendue : place-toi comme sur les photos' : 'Je te vois mal : recule, corps entier dans le cadre', 'warn');
+  }
+}
+
+async function loop() {
+  if (!state.running) return;
+  if (!state.busy && video.readyState >= 2) {
+    state.busy = true;
+    try { await pose.send({ image: video }); } catch (e) { console.error(e); }
+    state.busy = false;
+  }
+  requestAnimationFrame(loop);
+}
+
+async function start() {
+  $('err').hidden = true;
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* no sound */ }
+  $('go').disabled = true;
+  setPill('Démarrage…');
+  try {
+    await loadPose();
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotAllowedError' });
+    state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = state.stream;
+    await video.play();
+  } catch (e) {
+    $('go').disabled = false;
+    setPill('');
+    $('err').hidden = false;
+    $('err').textContent = e?.name === 'NotAllowedError' || e?.name === 'SecurityError'
+      ? 'Accès à la caméra refusé. Autorise-le dans les réglages Android de l’appli Reps, puis réessaie.'
+      : e?.name === 'NotFoundError' ? 'Aucune caméra trouvée.' : `Impossible de démarrer : ${e?.message || e}`;
+    return;
+  }
+  cv.classList.add('mirror');
+  state.running = true; state.lastSeen = performance.now();
+  $('intro').hidden = true;
+  $('go').disabled = false; $('go').classList.add('stop'); $('go').setAttribute('aria-label', 'Arrêter');
+  loop();
+}
+function stop() {
+  state.running = false;
+  state.stream?.getTracks().forEach((t) => t.stop());
+  state.stream = null;
+  $('go').classList.remove('stop'); $('go').setAttribute('aria-label', 'Démarrer');
+  setPill(`Série terminée : ${state.tracker?.count ?? 0} reps`, 'ok');
+}
+$('go').onclick = () => (state.running ? stop() : start());
+
+// ---------- Editor ----------
+const editor = initEditor({
   detectImage,
   drawSkeleton,
-  onSaved: async (id) => {
-    state.customs = await listExercises();
-    selectExercise(`c:${id}`);
+  onDone: async (savedId) => {
+    history.back(); // leave the editor
+    if (savedId) await refresh();
   },
 });
 
-renderToggles();
 setTarget(10);
-listExercises().then((list) => { state.customs = list; renderChips(); });
-renderChips();
-loadPose().catch((e) => showError(`Chargement du modèle impossible : ${e.message}`));
+refresh();
+loadPose().catch((e) => console.error(e)); // warm up the model while browsing the library

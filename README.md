@@ -14,16 +14,15 @@ La caméra exige HTTPS (ou localhost). Pour le téléphone : héberger sur GitHu
 
 ## Tests
 ```bash
-node --test counter.test.mjs   # logique de comptage (16 tests)
+npm test   # moteur de mouvement (16 tests)
 ```
 
 ## Structure
-- `counter.js` : logique pure (angle, choix du côté visible, machine à états à hystérésis). Un exercice = 3 articulations + angle de départ + angle d'arrivée.
-- `app.js` : caméra / vidéo, boucle de détection, rendu, voix.
-- `learn.js` : écran « Nouvel exercice » (2 images → articulation + angles appris, réglage manuel possible).
-- `store.js` : exercices perso stockés dans IndexedDB, sur le téléphone uniquement.
-- `index.html` : interface.
-- `mp/` : moteur et modèle MediaPipe (≈ 18 Mo, chargés une fois puis mis en cache par le navigateur).
+- `motion.js` : logique pure. Angles 3D (coordonnées « monde » de MediaPipe, indépendantes de la place de la caméra), apprentissage d'un mouvement à partir de 2–3 poses clés, projection de chaque image sur ce chemin (progression 0→1), comptage à hystérésis, suivi miroir pour les exercices d'un seul bras/jambe.
+- `app.js` : bibliothèque d'exercices, séance caméra, feuilles d'actions (renommer, modifier, supprimer).
+- `editor.js` : création / modification d'un exercice avec 3 photos (départ, milieu facultatif, arrivée).
+- `store.js` : exercices perso dans IndexedDB (sur le téléphone), lecture des exercices de l'ancienne version.
+- `android/` + `.github/workflows/android.yml` : APK Capacitor signée, publiée en Release à chaque push sur `main`.
 
 ## Points de vigilance
 - `@mediapipe/pose` est l'ancienne API de MediaPipe (plus maintenue). Choisie parce qu'elle embarque son modèle dans le paquet npm. Migration vers `@mediapipe/tasks-vision` possible plus tard sans toucher à `counter.js`.

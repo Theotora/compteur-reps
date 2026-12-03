@@ -2,165 +2,176 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0e1013">
-<title>Compteur de reps</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0f">
+<title>Reps</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE: terse coach, gym floor — nothing to read mid-set.
-   IDEA: the scoreboard on a gym wall: one huge number, seen from 3 m.
-   PICTURE: the live camera with the skeleton and the giant rep count over it.
-   COLOUR and TYPE: rubber-black ground, chalk white, signal orange accent; Barlow Condensed numerals.
-   LAYOUT: picker on top, stage fills the screen, thumb controls at the bottom. */
-:root{color-scheme:dark;--bg:#0e1013;--panel:#171a1f;--line:#2a2f37;--ink:#f2f0ea;--mute:#9aa0a8;--acc:#ff5a1f;--ok:#7fd1a8}
-*{box-sizing:border-box;min-width:0}
+/* VOICE: quiet coach — few words, big numbers, nothing to read mid-set.
+   IDEA: a training log meets a stopwatch: a clean library of your moves, then one huge counter.
+   PICTURE: the live camera, full screen, with a progress ring around the rep count.
+   COLOUR and TYPE: graphite ground, warm white, one coral accent; Manrope for UI, Barlow Condensed numerals.
+   LAYOUT: library → full-screen session → 3-photo editor; thumb zone at the bottom of every screen. */
+:root{color-scheme:dark;--bg:#0b0c0f;--s1:#14161b;--s2:#1c1f26;--line:#272b34;--ink:#f4f2ee;--mute:#9aa1ad;--acc:#ff6b3d;--acc2:#ffb08f;--ok:#6ee7b7;--warn:#ffc27a;--r:20px;
+  --safe-t:env(safe-area-inset-top);--safe-b:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;display:flex;flex-direction:column;overflow-x:clip}
-header{padding:12px 16px 8px;display:flex;flex-direction:column;gap:8px}
-h1{font:800 22px/1 'Barlow Condensed',sans-serif;margin:0;letter-spacing:.01em}
-.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
-.chip{flex:none;min-height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 15px Barlow,sans-serif}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.hint{color:var(--mute);font-size:14px;margin:0}
-.stage{position:relative;flex:1;min-height:52vh;margin:0 12px;border-radius:18px;overflow:hidden;background:#06070a;border:1px solid var(--line)}
-.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.stage canvas.mirror{transform:scaleX(-1)}
-.count{position:absolute;left:0;right:0;top:4%;text-align:center;font:800 clamp(110px,34vw,220px)/.9 'Barlow Condensed',sans-serif;text-shadow:0 4px 30px #000c;pointer-events:none;font-variant-numeric:tabular-nums}
-.count small{display:block;font:600 18px Barlow,sans-serif;color:var(--ink);text-shadow:0 1px 8px #000;margin-top:4px}
-.count.pop{animation:pop .35s ease-out}
-@keyframes pop{from{transform:scale(1.18);color:var(--acc)}to{transform:none}}
-.gauge{position:absolute;right:12px;top:18%;bottom:18%;width:10px;border-radius:5px;background:#ffffff22;overflow:hidden}
-.gauge i{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--acc);border-radius:5px;transition:height .08s linear}
-.pill{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:92%;padding:8px 14px;border-radius:999px;background:#000b;font-size:14px;text-align:center;white-space:normal}
-.pill.ok{color:var(--ok)}.pill.warn{color:#ffc27a}
-.empty{position:absolute;inset:0;display:grid;place-content:center;gap:10px;padding:24px;text-align:center;color:var(--mute)}
-.empty b{color:var(--ink);font:800 28px/1.1 'Barlow Condensed',sans-serif}
-.stats{display:flex;gap:16px;justify-content:center;color:var(--mute);font-size:13px;padding:8px 16px 0;font-variant-numeric:tabular-nums}
-.stats b{color:var(--ink);font-weight:600}
-.controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;padding:12px 12px calc(14px + env(safe-area-inset-bottom))}
-button,.file{min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:600 16px Barlow,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;padding:0 12px}
-button:focus-visible,.file:focus-within,.chip:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.primary{grid-column:1/-1;background:var(--acc);border-color:var(--acc);color:#140700;font-size:19px;min-height:60px}
-.primary.stop{background:var(--ink);border-color:var(--ink)}
-.file{grid-column:1/-1}.file input{position:absolute;width:1px;height:1px;opacity:0}
-.target{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:0 4px}
-.target button{min-height:44px;width:44px;border:0;background:none;font-size:22px}
-.target span{font-weight:600;font-variant-numeric:tabular-nums;text-align:center}
-.err{margin:8px 12px 0;padding:10px 14px;border-radius:12px;background:#3a1a10;color:#ffd5c2;font-size:14px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,.slot:focus-within{outline:3px solid var(--acc);outline-offset:2px}
 [hidden]{display:none!important}
-.chip.add{border-style:dashed;color:var(--acc);border-color:var(--acc);background:none}
-.ref{display:flex;align-items:flex-end;gap:10px}
-.ref figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:2px}
-.ref img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#000}
-.ref figcaption{font-size:13px;color:var(--mute)}
-.ref .ghost{margin-left:auto}
-.ghost{min-height:44px;background:none;border:1px solid var(--line);font-size:15px}
-.ghost[data-armed="1"]{border-color:var(--acc);color:var(--acc)}
-.learn{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
-body.sheet-open{overflow:hidden}
-.learn>*{flex-shrink:0}
-.slot.filled .slotlbl i{display:none}
-.slotlbl i{font-style:normal}
-.lhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.lhead h2{font:800 28px/1 'Barlow Condensed',sans-serif;margin:0}
-.field{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
-.field input,.field select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:16px Barlow,sans-serif;padding:0 12px}
-.field input:focus-visible,.field select:focus-visible,details summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.slots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.slot{position:relative;aspect-ratio:3/4;border:2px dashed var(--line);border-radius:14px;background:var(--panel);overflow:hidden;cursor:pointer;display:grid;place-items:center}
-.slot:focus-within{outline:3px solid var(--acc);outline-offset:2px}
-.slot canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.screen{min-height:100%;display:flex;flex-direction:column}
+.num{font-family:'Barlow Condensed',Manrope,sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ---------- Library ---------- */
+#home{padding:calc(20px + var(--safe-t)) 16px calc(110px + var(--safe-b))}
+.brand{display:flex;align-items:baseline;justify-content:space-between;margin:6px 4px 22px}
+.brand h1{margin:0;font:800 34px/1 Manrope,sans-serif;letter-spacing:-.02em}
+.brand h1 span{color:var(--acc)}
+.brand p{margin:0;color:var(--mute);font-size:14px}
+.sec{margin:22px 4px 10px;font-size:14px;font-weight:700;color:var(--mute)}
+.list{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:center;gap:6px;padding:12px;background:var(--s1);border:1px solid var(--line);border-radius:var(--r)}
+.row:active{background:var(--s2)}
+.rowmain{all:unset;display:flex;align-items:center;gap:14px;flex:1;min-width:0;cursor:pointer;border-radius:14px}
+.rowmain:focus-visible{outline:3px solid var(--acc);outline-offset:4px}
+.thumb{flex:none;width:58px;height:58px;border-radius:14px;background:var(--s2) center/cover;display:grid;place-items:center;font:700 22px 'Barlow Condensed',sans-serif;color:var(--acc2)}
+.rowtxt{flex:1;display:flex;flex-direction:column}
+.rowtxt b{font-size:17px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rowtxt small{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more{flex:none;width:44px;height:44px;border-radius:12px;border:0;background:none;display:grid;place-items:center;color:var(--mute)}
+.empty{padding:22px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--mute);font-size:15px}
+.empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:2px}
+.fab{position:fixed;left:16px;right:16px;bottom:calc(16px + var(--safe-b));min-height:58px;border-radius:18px;border:0;background:var(--acc);color:#1a0800;font-size:17px;font-weight:800;box-shadow:0 10px 30px #ff6b3d40;max-width:688px;margin:0 auto}
+
+/* ---------- Session ---------- */
+#session{position:fixed;inset:0;background:#000;display:block}
+#session canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#session canvas.mirror{transform:scaleX(-1)}
+.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(#000a,transparent 26%,transparent 62%,#000d)}
+.top{position:absolute;top:0;left:0;right:0;padding:calc(10px + var(--safe-t)) 12px 0;display:flex;align-items:center;gap:10px}
+.iconbtn{flex:none;width:48px;height:48px;border-radius:16px;border:0;background:#ffffff1a;backdrop-filter:blur(10px);display:grid;place-items:center}
+.top h2{flex:1;margin:0;font-size:18px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.refs{display:flex;gap:6px}
+.refs img{width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid #ffffff33}
+.ring{position:absolute;left:50%;top:calc(80px + var(--safe-t));transform:translateX(-50%);width:min(56vw,240px);aspect-ratio:1}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:9;stroke-linecap:round}
+.ring .bg{stroke:#ffffff22}.ring .fg{stroke:var(--acc);transition:stroke-dashoffset .08s linear}
+.ring .in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-shadow:0 2px 20px #000}
+.ring .count{font-size:min(30vw,128px);line-height:.85}
+.ring .of{font-size:15px;font-weight:700;color:#ffffffcc}
+.ring.pop .count{animation:pop .35s ease-out}
+@keyframes pop{from{transform:scale(1.2);color:var(--acc)}to{transform:none}}
+.ring.done .fg{stroke:var(--ok)}
+.pill{position:absolute;left:50%;bottom:calc(128px + var(--safe-b));transform:translateX(-50%);max-width:90%;padding:9px 16px;border-radius:999px;background:#000b;backdrop-filter:blur(10px);font-size:14px;font-weight:600;text-align:center}
+.pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}
+.intro{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-10%);text-align:center}
+.intro b{display:block;font-size:24px;font-weight:800;line-height:1.2;margin-bottom:6px}
+.intro span{color:#ffffffbb;font-size:15px}
+.bottom{position:absolute;left:0;right:0;bottom:0;padding:0 18px calc(22px + var(--safe-b));display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px}
+.target{justify-self:start;display:flex;align-items:center;background:#ffffff1a;backdrop-filter:blur(10px);border-radius:16px}
+.target button{width:44px;height:48px;border:0;background:none;font-size:22px}
+.target span{min-width:34px;text-align:center;font-size:22px}
+.go{width:84px;height:84px;border-radius:50%;border:4px solid #fff;background:var(--acc);display:grid;place-items:center;box-shadow:0 8px 30px #0008}
+.go.stop{background:#fff}
+.go i{width:26px;height:26px;border-radius:50%;background:#fff}
+.go.stop i{border-radius:6px;background:var(--acc)}
+.reset{justify-self:end}
+.err{position:absolute;left:16px;right:16px;top:calc(76px + var(--safe-t));padding:12px 14px;border-radius:14px;background:#3a1a10ee;color:#ffd5c2;font-size:14px}
+
+/* ---------- Editor ---------- */
+#editor{padding:calc(12px + var(--safe-t)) 16px calc(100px + var(--safe-b));gap:16px}
+.ehead{display:flex;align-items:center;gap:10px}
+.ehead h2{margin:0;font-size:22px;font-weight:800}
+.ghostbtn{min-height:44px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:none;font-weight:700}
+.field{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14px;color:var(--mute)}
+.field input{min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--s1);color:var(--ink);font:600 17px Manrope,sans-serif;padding:0 14px}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.slot{position:relative;aspect-ratio:3/4;border-radius:16px;border:1.5px dashed var(--line);background:var(--s1);overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:6px;cursor:pointer}
+.slot.filled{border-style:solid;border-color:#ffffff22}
+.slot canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 .slot:not(.filled) canvas{display:none}
-.slot.filled{border-style:solid}
-.slotlbl{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;color:var(--mute);font-size:14px;padding:8px}
-.slotlbl b{color:var(--ink);font-size:17px}
-.slot.filled .slotlbl{position:absolute;left:6px;bottom:6px;right:auto;padding:4px 10px;border-radius:999px;background:#000b;flex-direction:row;gap:6px}
-.slot.filled .slotlbl b{font-size:14px}
+.slot .n{width:30px;height:30px;border-radius:50%;background:var(--s2);display:grid;place-items:center;font-weight:800;font-size:14px}
+.slot b{font-size:14px}.slot small{font-size:12px;color:var(--mute)}
+.slot.filled .n,.slot.filled small{display:none}
+.slot.filled b{position:absolute;left:6px;bottom:6px;padding:3px 9px;border-radius:999px;background:#000b;font-size:12px}
+.slot.bad{border-color:var(--warn)}
 .slot input{position:absolute;width:1px;height:1px;opacity:0}
-.lstatus{margin:0;min-height:1.5em;color:var(--mute)}.lstatus.ok{color:var(--ok)}.lstatus.warn{color:#ffc27a}
-details{border:1px solid var(--line);border-radius:12px;padding:0 12px}
-details summary{min-height:48px;display:flex;align-items:center;font-weight:600;cursor:pointer}
-.manual{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.manual .field:first-child{grid-column:1/-1}
-.small{margin:0 0 10px;font-size:13px;color:var(--mute)}
-.learn .primary{min-height:56px;border-radius:14px;border:0;background:var(--acc);color:#140700;font:600 19px Barlow,sans-serif}
-@media (prefers-reduced-motion:reduce){.count.pop{animation:none}.gauge i{transition:none}}
-@media (min-width:760px){body{max-width:720px;margin:0 auto}}
+.slot .x{position:absolute;top:4px;right:4px;width:32px;height:32px;border-radius:50%;border:0;background:#000b;z-index:2}
+.tip{margin:-4px 2px 0;font-size:13px;color:var(--mute)}
+.result{padding:14px;border-radius:var(--r);background:var(--s1);border:1px solid var(--line)}
+.result p{margin:0;font-weight:700}
+.result.ok p{color:var(--ok)}.result.warn p{color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips span{padding:6px 10px;border-radius:999px;background:var(--s2);font-size:13px;font-weight:600}
+.save{position:fixed;left:16px;right:16px;bottom:calc(16px + var(--safe-b));min-height:58px;border-radius:18px;border:0;background:var(--acc);color:#1a0800;font-size:17px;font-weight:800;max-width:688px;margin:0 auto}
+.save:disabled{background:var(--s2);color:var(--mute)}
+
+/* ---------- Bottom sheets ---------- */
+.scrim{position:fixed;inset:0;z-index:20;background:#000a;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:720px;background:var(--s1);border-radius:24px 24px 0 0;padding:10px 16px calc(18px + var(--safe-b));display:flex;flex-direction:column;gap:8px;animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(30px);opacity:0}}
+.sheet .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 8px}
+.sheet h3{margin:4px 4px 6px;font-size:18px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet p{margin:0 4px 8px;color:var(--mute)}
+.act{min-height:54px;border-radius:14px;border:0;background:var(--s2);text-align:left;padding:0 16px;font-weight:700;font-size:16px}
+.act.danger{color:#ff8a7a}
+.act.primary{background:var(--acc);color:#1a0800;text-align:center}
+.act.plain{background:none;text-align:center;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){.ring.pop .count,.sheet{animation:none}.ring .fg{transition:none}}
+@media (min-width:760px){#home,#editor{max-width:720px;margin:0 auto;width:100%}}
 </style>
 </head>
 <body>
-<header>
-  <h1>Compteur de reps</h1>
-  <div class="chips" id="chips" role="group" aria-label="Exercice"></div>
-  <p class="hint" id="hint"></p>
-  <div class="ref" id="ref" hidden>
-    <figure><img id="refStart" alt="Position de départ"><figcaption>Départ</figcaption></figure>
-    <figure><img id="refEnd" alt="Position d'arrivée"><figcaption>Arrivée</figcaption></figure>
-    <button id="delEx" class="ghost">Supprimer</button>
-  </div>
-</header>
 
-<div class="stage" id="stage">
+<!-- Library -->
+<main class="screen" id="home">
+  <div class="brand"><h1>Reps<span>.</span></h1><p>Compte pour toi. Respire.</p></div>
+  <div class="sec">Mes exercices</div>
+  <div class="list" id="mine"></div>
+  <div class="sec">Exercices de base</div>
+  <div class="list" id="presets"></div>
+  <button class="fab" id="newEx">+ Nouvel exercice</button>
+</main>
+
+<!-- Session -->
+<section class="screen" id="session" hidden aria-label="Séance">
   <canvas id="cv" aria-label="Vue caméra avec squelette détecté"></canvas>
-  <div class="empty" id="empty">
-    <b>Pose le téléphone, recule, lance.</b>
-    <span>Corps entier dans le cadre, de profil. L'appli compte pour toi : tu n'as plus qu'à respirer.</span>
+  <div class="shade"></div>
+  <div class="top">
+    <button class="iconbtn" id="back" aria-label="Retour"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2 id="exName"></h2>
+    <div class="refs" id="refs"></div>
   </div>
-  <div class="count" id="count" aria-live="off" hidden>0<small id="of"></small></div>
-  <div class="gauge" id="gauge" hidden><i id="bar"></i></div>
+  <div class="ring" id="ring">
+    <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" id="arc" cx="50" cy="50" r="44" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg>
+    <div class="in"><span class="count num" id="count">0</span><span class="of" id="of"></span></div>
+  </div>
+  <div class="intro" id="intro"><b>Pose le téléphone, recule.</b><span>Corps entier dans le cadre. Appuie sur le bouton et lance ta série.</span></div>
+  <div class="err" id="err" role="alert" hidden></div>
   <div class="pill" id="pill" role="status" hidden></div>
-</div>
-<div class="err" id="err" role="alert" hidden></div>
-<div class="stats" id="stats" hidden>
-  <span>Angle <b id="sAngle">–</b></span><span>Côté <b id="sSide">–</b></span><span>Plus bas <b id="sMin">–</b></span><span>Plus haut <b id="sMax">–</b></span>
-</div>
-
-<div class="controls">
-  <button class="primary" id="go">Démarrer la caméra</button>
-  <div class="target" aria-label="Objectif de répétitions">
-    <button id="minus" aria-label="Objectif moins un">−</button>
-    <span id="targetLbl">Objectif 10</span>
-    <button id="plus" aria-label="Objectif plus un">+</button>
-  </div>
-  <button id="reset">Remettre à 0</button>
-  <button id="voice" aria-pressed="false">Voix : non</button>
-  <button id="precise" aria-pressed="true">Précision : haute</button>
-  <label class="file">Tester une vidéo<input type="file" id="file" accept="video/*"></label>
-</div>
-
-<section class="learn" id="learn" role="dialog" aria-modal="true" aria-labelledby="lTitle" hidden>
-  <div class="lhead">
-    <h2 id="lTitle">Nouvel exercice</h2>
-    <button id="lCancel" class="ghost" aria-label="Fermer">Annuler</button>
-  </div>
-  <label class="field">Nom
-    <input id="lName" type="text" maxlength="40" placeholder="Ex. Développé militaire" autocomplete="off">
-  </label>
-  <div class="slots">
-    <label class="slot" id="lSlot_start">
-      <canvas id="lCv_start"></canvas>
-      <span class="slotlbl"><b>1. Départ</b><i>Photo ou image</i></span>
-      <input type="file" id="lFile_start" accept="image/*">
-    </label>
-    <label class="slot" id="lSlot_end">
-      <canvas id="lCv_end"></canvas>
-      <span class="slotlbl"><b>2. Arrivée</b><i>Photo ou image</i></span>
-      <input type="file" id="lFile_end" accept="image/*">
-    </label>
-  </div>
-  <p class="lstatus" id="lStatus" role="status"></p>
-  <details id="lAdjust">
-    <summary>Régler à la main</summary>
-    <div class="manual">
-      <label class="field">Articulation suivie<select id="lJoint"></select></label>
-      <label class="field">Angle départ (°)<input id="lA" type="number" inputmode="numeric" min="0" max="180"></label>
-      <label class="field">Angle arrivée (°)<input id="lB" type="number" inputmode="numeric" min="0" max="180"></label>
+  <div class="bottom">
+    <div class="target" role="group" aria-label="Objectif de répétitions">
+      <button id="minus" aria-label="Objectif moins un">−</button><span class="num" id="target">10</span><button id="plus" aria-label="Objectif plus un">+</button>
     </div>
-    <p class="small">180° = membre tendu. Exemple : squat, genou 170° debout → 90° en bas.</p>
-  </details>
-  <button id="lSave" class="primary">Enregistrer l’exercice</button>
-  <p class="small">Images gardées uniquement sur ce téléphone. Les photos de toi, corps entier et de profil, marchent mieux que les dessins.</p>
+    <button class="go" id="go" aria-label="Démarrer"><i></i></button>
+    <button class="iconbtn reset" id="reset" aria-label="Remettre le compteur à zéro"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg></button>
+  </div>
 </section>
+
+<!-- Editor -->
+<section class="screen" id="editor" hidden aria-labelledby="edTitle">
+  <div class="ehead"><button class="ghostbtn" id="edCancel">Annuler</button><h2 id="edTitle">Nouvel exercice</h2></div>
+  <label class="field">Nom<input id="edName" type="text" maxlength="40" placeholder="Ex. Russian twist" autocomplete="off"></label>
+  <div class="slots" id="slots"></div>
+  <p class="tip">Le milieu est facultatif mais aide beaucoup pour les rotations et les mouvements en deux temps. Des photos de toi, corps entier, marchent mieux que des dessins.</p>
+  <div class="result" id="edResult" hidden><p id="edMsg"></p><div class="chips" id="edMoves"></div></div>
+  <button class="save" id="edSave" disabled>Enregistrer</button>
+</section>
+
+<div class="scrim" id="scrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script src="mp/pose.js"></script>
 <script type="module" src="app.js"></script>

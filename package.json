@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test counter.test.mjs",
+    "test": "node --test motion.test.mjs",
     "build:web": "node scripts/build-web.mjs",
     "build:android": "npm run build:web && npx cap sync android"
   },
